@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LinkedIn Studio</title><link rel="stylesheet" href="style.css"></head><body>
+<aside><h1>LinkedIn Studio</h1><div id="skills"></div></aside>
+<main>
+<header><span class="t" id="title"></span><span class="sp"></span>
+<button id="voiceBtn">Voice</button><button id="logBtn">Log</button><button id="setBtn">Settings</button><button id="newBtn">New chat</button></header>
+<div class="hint" id="hint"></div>
+<div id="thread"></div>
+<form id="f"><textarea id="in" placeholder="Paste your idea, the post to comment on, your profile… (Ctrl/Cmd+Enter to send)"></textarea>
+<button class="btn p" id="go">Send</button></form>
+</main>
+<dialog id="sd"><h3>Settings</h3>
+<p class="hint">Your key stays in this browser only (localStorage). It is sent to Google and nowhere else. Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></p>
+<label>Provider<select id="prov"><option value="gemini">Google Gemini (free)</option><option value="openai">OpenAI-compatible (Groq, Ollama…)</option></select></label>
+<label>API key<input id="key" type="password" autocomplete="off" placeholder="paste your key"></label>
+<label>Model<input id="model" placeholder="gemini-flash-latest"></label>
+<label id="burl" hidden>Base URL<input id="base" placeholder="https://api.groq.com/openai/v1"></label>
+<p class="right"><button class="btn" id="sc" type="button">Close</button> <button class="btn p" id="ss" type="button">Save</button></p></dialog>
+<dialog id="vd"><h3>Your voice</h3>
+<p class="hint">Every skill reads this. Easiest: run <b>li-post</b> once and paste three of your own posts, or edit it here. Stored in this browser only.</p>
+<textarea id="vt"></textarea><p class="right"><button class="btn" id="vc" type="button">Close</button> <button class="btn p" id="vs" type="button">Save</button></p></dialog>
+<dialog id="ld"><h3>Posted log</h3><pre id="lt"></pre><p class="right"><button class="btn" id="lc" type="button">Close</button></p></dialog>
+<script src="skills.js"></script><script src="humanizer.js"></script><script src="app.js"></script>
+</body></html>
