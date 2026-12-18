@@ -4,7 +4,7 @@
 <aside><h1>LinkedIn Studio</h1><div id="skills"></div></aside>
 <main>
 <header><span class="t" id="title"></span><span class="sp"></span>
-<button id="voiceBtn">Voice</button><button id="logBtn">Log</button><button id="setBtn">Settings</button><button id="newBtn">New chat</button></header>
+<button id="learnBtn" class="btn p">Learn my voice</button><button id="voiceBtn">Voice</button><button id="logBtn">Log</button><button id="setBtn">Settings</button><button id="newBtn">New chat</button></header>
 <div class="hint" id="hint"></div>
 <div id="thread"></div>
 <form id="f"><textarea id="in" placeholder="Paste your idea, the post to comment on, your profile… (Ctrl/Cmd+Enter to send)"></textarea>
@@ -17,6 +17,16 @@
 <label>Model<input id="model" placeholder="gemini-flash-latest"></label>
 <label id="burl" hidden>Base URL<input id="base" placeholder="https://api.groq.com/openai/v1"></label>
 <p class="right"><button class="btn" id="sc" type="button">Close</button> <button class="btn p" id="ss" type="button">Save</button></p></dialog>
+<dialog id="ad"><h3>Teach it your LinkedIn personality</h3>
+<p class="hint">The more real posts you give it, the better it sounds like you. Everything stays in this browser; only the text is sent to Gemini to analyse it.</p>
+<label>1. Your past posts (10 or more is ideal). Paste them, separated by a line containing only <code>---</code>
+<textarea id="ap" placeholder="First post...&#10;---&#10;Second post..."></textarea></label>
+<label>or upload LinkedIn's data export (Shares.csv): LinkedIn &gt; Settings &gt; Data privacy &gt; Get a copy of your data &gt; Posts
+<input type="file" id="af" accept=".csv,.txt"></label>
+<label>2. About you: role, who you write for, what you sell, topics you want to be known for, anything off limits
+<textarea id="aa" style="min-height:90px"></textarea></label>
+<p class="hint" id="as"></p>
+<p class="right"><button class="btn" id="ac" type="button">Close</button> <button class="btn p" id="ab" type="button">Build my voice</button></p></dialog>
 <dialog id="vd"><h3>Your voice</h3>
 <p class="hint">Every skill reads this. Easiest: run <b>li-post</b> once and paste three of your own posts, or edit it here. Stored in this browser only.</p>
 <textarea id="vt"></textarea><p class="right"><button class="btn" id="vc" type="button">Close</button> <button class="btn p" id="vs" type="button">Save</button></p></dialog>

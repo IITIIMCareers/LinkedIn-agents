@@ -1,5 +1,19 @@
 const $ = s => document.querySelector(s), H = window.Humanizer, DATA = window.STUDIO_DATA;
-const HUMANIZE = new Set(["li-post", "li-comment", "li-reply", "li-dm", "li-carousel", "li-repurpose", "li-human"]);
+const HUMANIZE = new Set(["suggest-posts", "li-post", "li-comment", "li-reply", "li-dm", "li-carousel", "li-repurpose", "li-human"]);
+DATA.skills["suggest-posts"] = {
+  description: "Suggests five ready-to-post LinkedIn posts in your voice, drawn from your voice profile and past posts. Optional: tell it a focus or a recent event.",
+  body: `# suggest-posts: five posts you could publish this week
+
+Using the VOICE PROFILE, the user's past posts and any focus they give, propose FIVE different posts.
+- Each post has a different angle (opinion, story, how-to, lesson, behind-the-scenes) and a different hook formula from hooks.json.
+- Base each on something the voice profile or past posts show the user really believes, does or has results from. Never invent facts, numbers, clients or quotes: write [your number] / [your story] where a real detail is needed.
+- If the user gave no focus, choose topics from their voice profile. If there is no voice profile and no past posts, ask them to click "Learn my voice" first and stop.
+- Write each in full following the post rules below, 800 to 1300 characters, ending on one thing.
+- Put all five inside ONE <final> block, each starting with a line "POST 1 | hook #N name | angle", then the post, with a line of ===== between posts. Outside <final>, add one sentence saying which post you would publish first and why.
+
+` + (DATA.skills["li-post"]?.body || ""),
+  extras: DATA.skills["li-post"]?.extras || ""
+};
 const store = { get: (k, d = "") => localStorage.getItem("studio." + k) ?? d, set: (k, v) => localStorage.setItem("studio." + k, v) };
 const PREAMBLE = `You are running inside a standalone web app, not Claude Code. The skill below was written for Claude Code, so adapt it:
 - You have no shell, no files and no browser. Ignore any instruction to run commands, open or save files, or use ~/.claude/... paths. The app already ran or will run the humanizer for you.
@@ -8,10 +22,19 @@ const PREAMBLE = `You are running inside a standalone web app, not Claude Code. 
 - Never claim you posted anything. Nothing goes on LinkedIn until the user pastes it themselves.
 - Never invent numbers, clients, results or quotes; use [your number] style placeholders.`;
 
+function pastPosts(name) {
+  if (!HUMANIZE.has(name) || name === "li-human") return "";
+  let posts; try { posts = JSON.parse(store.get("posts", "[]")); } catch { posts = []; }
+  const pick = [], seen = new Set();
+  while (pick.length < Math.min(8, posts.length)) { const i = Math.floor(Math.random() * posts.length); if (!seen.has(i)) { seen.add(i); pick.push(posts[i]); } }
+  let out = "", total = 0;
+  for (const p of pick) { if (total + p.length > 7000) break; out += p + "\n\n-----\n\n"; total += p.length; }
+  return out ? "=== THE USER'S OWN PAST POSTS (match their rhythm, openers and attitude; never copy lines or reuse their facts) ===\n" + out : "";
+}
 function systemPrompt(name) {
   const s = DATA.skills[name];
   return [PREAMBLE, "Today is " + new Date().toISOString().slice(0, 10) + ".", `=== SKILL: ${name} ===\n${s.body}`,
-    s.extras ? "=== SKILL REFERENCE FILES ===\n" + s.extras : "", "=== VOICE PROFILE ===\n" + (store.get("voice").trim() || "NONE")].filter(Boolean).join("\n\n");
+    s.extras ? "=== SKILL REFERENCE FILES ===\n" + s.extras : "", "=== VOICE PROFILE ===\n" + (store.get("voice").trim() || "NONE"), pastPosts(name)].filter(Boolean).join("\n\n");
 }
 
 async function callModel(system, messages) {
@@ -113,6 +136,52 @@ $("#prov").onchange = syncProv;
 function openSettings() { $("#prov").value = store.get("prov", "gemini"); $("#key").value = store.get("key"); $("#model").value = store.get("model"); $("#base").value = store.get("base"); syncProv(); $("#sd").showModal(); }
 $("#setBtn").onclick = openSettings; $("#sc").onclick = () => $("#sd").close();
 $("#ss").onclick = () => { ["prov", "key", "model", "base"].forEach(k => store.set(k, $("#" + (k === "prov" ? "prov" : k)).value.trim())); $("#sd").close(); };
-for (const n of Object.keys(DATA.skills)) { const b = el("button", "sk", n); b.dataset.n = n; b.append(el("small", null, DATA.skills[n].description.split(/\. /)[0].slice(0, 90))); b.onclick = () => pick(n); $("#skills").append(b); }
-pick("li-post");
-if (!store.get("key")) { add("bot", "Welcome. First step: click Settings and paste your free Gemini key from aistudio.google.com/apikey. It stays in this browser only."); }
+for (const n of ["suggest-posts", ...Object.keys(DATA.skills).filter(k => k !== "suggest-posts")]) { const b = el("button", "sk", n); b.dataset.n = n; b.append(el("small", null, DATA.skills[n].description.split(/\. /)[0].slice(0, 90))); b.onclick = () => pick(n); $("#skills").append(b); }
+pick("suggest-posts");
+add("bot", store.get("key") ? (store.get("voice") ? "Pick a skill on the left. Try suggest-posts for five ready posts in your voice." : "Next: click Learn my voice and give it your past posts.") : "Welcome. Step 1: click Settings and paste your free Gemini key from aistudio.google.com/apikey. Step 2: click Learn my voice and give it your past posts. Step 3: use suggest-posts.");
+
+// ---------------- learn my voice
+function parseCSV(t) {
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; row.push(f); f = ""; if (row.length > 1 || row[0]) rows.push(row); row = []; }
+    else f += c; }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+function postsFromCSV(text) {
+  const rows = parseCSV(text.replace(/^\uFEFF/, "")); if (rows.length < 2) return [];
+  const head = rows[0].map(h => h.toLowerCase());
+  let col = head.findIndex(h => /sharecommentary|commentary|^post$|text/.test(h));
+  if (col < 0) col = head.length - 1;
+  return rows.slice(1).map(r => (r[col] || "").trim()).filter(p => p.length > 60);
+}
+const asStatus = m => { $("#as").textContent = m; };
+$("#learnBtn").onclick = () => {
+  let posts = []; try { posts = JSON.parse(store.get("posts", "[]")); } catch {}
+  $("#ap").value = posts.join("\n---\n"); $("#aa").value = store.get("about");
+  asStatus(posts.length ? `${posts.length} posts saved from last time.` : ""); $("#ad").showModal();
+};
+$("#ac").onclick = () => $("#ad").close();
+$("#af").onchange = async e => {
+  const file = e.target.files[0]; if (!file) return; const t = await file.text();
+  const got = file.name.endsWith(".csv") ? postsFromCSV(t) : t.split(/\n-{3,}\n/).map(s => s.trim()).filter(Boolean);
+  $("#ap").value = ($("#ap").value.trim() ? $("#ap").value.trim() + "\n---\n" : "") + got.join("\n---\n"); asStatus(`Loaded ${got.length} posts from ${file.name}.`);
+};
+$("#ab").onclick = async () => {
+  const posts = $("#ap").value.split(/\n-{3,}\n/).map(s => s.trim()).filter(s => s.length > 60).slice(0, 60).map(s => s.slice(0, 1800));
+  const about = $("#aa").value.trim();
+  if (posts.length < 3 && !about) return asStatus("Add at least 3 posts, or describe yourself in box 2.");
+  $("#ab").disabled = true; asStatus("Analysing your posts…");
+  try {
+    store.set("posts", JSON.stringify(posts)); store.set("about", about);
+    const sample = posts.slice(0, 25).map((p, i) => `POST ${i + 1}:\n${p.slice(0, 1200)}`).join("\n\n").slice(0, 22000);
+    const sys = `You build a LinkedIn voice profile for one person from their real posts. Be specific and observational: quote their actual recurring words, openers, sentence rhythm, emoji and punctuation habits, typical post length and structure, stance and humour. Never invent facts, numbers, clients or beliefs that the posts or the about-text do not show; write "unknown" instead. Fill in this template exactly (keep its headings), replacing the blanks, and in "My posts" paste the 3 posts that sound most like them, in full.\n\n${DATA.skills["li-post"].extras.split("--- FILE: voice-template.md ---")[1] || ""}\n\nAlso add a section "## How my best posts are built" with 4 to 6 concrete patterns you see (hook type, structure, closer). Reply with the finished file inside <voice></voice> and nothing else.`;
+    const out = await callModel(sys, [{ role: "user", content: `ABOUT ME:\n${about || "(not given)"}\n\nMY POSTS (${posts.length}):\n\n${sample}` }]);
+    const v = extract("voice", out); if (!v) throw new Error("The model did not return a voice profile. Try again.");
+    store.set("voice", v.trim()); asStatus(`Done. Voice saved from ${posts.length} posts. Review it under Voice, then try "suggest-posts".`);
+  } catch (x) { asStatus("Error: " + x.message); }
+  $("#ab").disabled = false;
+};
