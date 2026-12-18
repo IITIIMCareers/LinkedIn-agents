@@ -34,7 +34,7 @@ function pastPosts(name) {
 function systemPrompt(name) {
   const s = DATA.skills[name];
   return [PREAMBLE, "Today is " + new Date().toISOString().slice(0, 10) + ".", `=== SKILL: ${name} ===\n${s.body}`,
-    s.extras ? "=== SKILL REFERENCE FILES ===\n" + s.extras : "", "=== VOICE PROFILE ===\n" + (store.get("voice").trim() || "NONE"), pastPosts(name)].filter(Boolean).join("\n\n");
+    s.extras ? "=== SKILL REFERENCE FILES ===\n" + s.extras : "", "=== VOICE PROFILE ===\n" + (store.get("voice").trim() || "NONE"), pastPosts(name), ["li-profile", "suggest-posts", "li-plan", "li-audit"].includes(name) && store.get("profile") ? "=== THE USER'S LINKEDIN PROFILE DATA (from their export) ===\n" + store.get("profile") : ""].filter(Boolean).join("\n\n");
 }
 
 async function callModel(system, messages) {
@@ -151,12 +151,35 @@ function parseCSV(t) {
   if (f || row.length) { row.push(f); rows.push(row); }
   return rows;
 }
-function postsFromCSV(text) {
-  const rows = parseCSV(text.replace(/^\uFEFF/, "")); if (rows.length < 2) return [];
-  const head = rows[0].map(h => h.toLowerCase());
-  let col = head.findIndex(h => /sharecommentary|commentary|^post$|text/.test(h));
-  if (col < 0) col = head.length - 1;
-  return rows.slice(1).map(r => (r[col] || "").trim()).filter(p => p.length > 60);
+const colOf = (head, re) => head.findIndex(h => re.test(h));
+function tableFrom(text) { const rows = parseCSV(text.replace(/^\uFEFF/, "")); if (rows.length < 2) return { head: [], rows: [] }; return { head: rows[0].map(h => h.trim().toLowerCase()), rows: rows.slice(1) }; }
+// minimal zip reader: LinkedIn's export is a normal zip (stored or deflate)
+async function unzip(buf) {
+  const v = new DataView(buf), u8 = new Uint8Array(buf), out = {};
+  let e = u8.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("Not a valid zip file.");
+  const n = v.getUint16(e + 10, true); let p = v.getUint32(e + 16, true);
+  for (let k = 0; k < n; k++) {
+    if (v.getUint32(p, true) !== 0x02014b50) break;
+    const method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true), off = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.slice(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+    const base = name.split("/").pop().toLowerCase(); if (!/\.csv$/.test(base) || !/^(profile|positions|skills|shares|comments|reactions)\.csv$/.test(base)) continue;
+    const start = off + 30 + v.getUint16(off + 26, true) + v.getUint16(off + 28, true), data = u8.slice(start, start + csize);
+    out[base] = method === 0 ? new TextDecoder().decode(data) : new TextDecoder().decode(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+  }
+  return out;
+}
+function absorb(files, got) {   // files: {basename: csvText}
+  for (const [name, text] of Object.entries(files)) {
+    const { head, rows } = tableFrom(text); if (!rows.length) continue;
+    const pick = re => colOf(head, re), cell = (r, c) => (c >= 0 ? (r[c] || "").trim() : "");
+    if (/^shares/.test(name)) { const c = pick(/sharecommentary|commentary/); rows.forEach(r => { const t = cell(r, c); if (t.length > 60) got.posts.push(t); }); }
+    else if (/^comments/.test(name)) { const c = pick(/message|comment/); rows.forEach(r => { const t = cell(r, c); if (t.length > 25) got.comments.push(t); }); }
+    else if (/^profile/.test(name)) { const r = rows[0], g = re => cell(r, pick(re)); got.profile.push(`Name: ${g(/first/)} ${g(/last/)}\nHeadline: ${g(/headline/)}\nIndustry: ${g(/industry/)}\nAbout: ${g(/summary/)}`); }
+    else if (/^positions/.test(name)) { rows.slice(0, 6).forEach(r => got.profile.push(`Role: ${cell(r, pick(/^title/))} at ${cell(r, pick(/company/))}. ${cell(r, pick(/description/))}`.slice(0, 400))); }
+    else if (/^skills/.test(name)) { const c = pick(/^name/); got.profile.push("Skills: " + rows.slice(0, 25).map(r => cell(r, c)).filter(Boolean).join(", ")); }
+    else if (/^reactions/.test(name)) { const c = pick(/type/); rows.forEach(r => { const t = cell(r, c) || "UNKNOWN"; got.reactions[t] = (got.reactions[t] || 0) + 1; }); }
+  }
 }
 const asStatus = m => { $("#as").textContent = m; };
 $("#learnBtn").onclick = () => {
@@ -166,20 +189,37 @@ $("#learnBtn").onclick = () => {
 };
 $("#ac").onclick = () => $("#ad").close();
 $("#af").onchange = async e => {
-  const file = e.target.files[0]; if (!file) return; const t = await file.text();
-  const got = file.name.endsWith(".csv") ? postsFromCSV(t) : t.split(/\n-{3,}\n/).map(s => s.trim()).filter(Boolean);
-  $("#ap").value = ($("#ap").value.trim() ? $("#ap").value.trim() + "\n---\n" : "") + got.join("\n---\n"); asStatus(`Loaded ${got.length} posts from ${file.name}.`);
+  const got = { posts: [], comments: [], profile: [], reactions: {} };
+  try {
+    for (const file of e.target.files) {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith(".zip")) absorb(await unzip(await file.arrayBuffer()), got);
+      else if (lower.endsWith(".csv")) absorb({ [lower]: await file.text() }, got);
+      else got.posts.push(...(await file.text()).split(/\n-{3,}\n/).map(s => s.trim()).filter(s => s.length > 60));
+    }
+  } catch (x) { return asStatus("Could not read that file: " + x.message); }
+  if (got.posts.length) $("#ap").value = ($("#ap").value.trim() ? $("#ap").value.trim() + "\n---\n" : "") + got.posts.join("\n---\n");
+  if (got.comments.length) store.set("comments", JSON.stringify(got.comments.slice(0, 80).map(c => c.slice(0, 500))));
+  if (got.profile.length) store.set("profile", got.profile.join("\n").slice(0, 6000));
+  if (Object.keys(got.reactions).length) store.set("reactions", JSON.stringify(got.reactions));
+  const rc = Object.values(got.reactions).reduce((a, b) => a + b, 0);
+  asStatus(`Loaded: ${got.posts.length} posts, ${got.comments.length} comments, ${got.profile.length ? "profile details" : "no profile file"}, ${rc} reactions. Now click Build my voice.`);
 };
 $("#ab").onclick = async () => {
   const posts = $("#ap").value.split(/\n-{3,}\n/).map(s => s.trim()).filter(s => s.length > 60).slice(0, 60).map(s => s.slice(0, 1800));
   const about = $("#aa").value.trim();
-  if (posts.length < 3 && !about) return asStatus("Add at least 3 posts, or describe yourself in box 2.");
+  if (posts.length < 3 && !about && !store.get("profile")) return asStatus("Add at least 3 posts, upload your export, or describe yourself in box 2.");
   $("#ab").disabled = true; asStatus("Analysing your posts…");
   try {
     store.set("posts", JSON.stringify(posts)); store.set("about", about);
     const sample = posts.slice(0, 25).map((p, i) => `POST ${i + 1}:\n${p.slice(0, 1200)}`).join("\n\n").slice(0, 22000);
     const sys = `You build a LinkedIn voice profile for one person from their real posts. Be specific and observational: quote their actual recurring words, openers, sentence rhythm, emoji and punctuation habits, typical post length and structure, stance and humour. Never invent facts, numbers, clients or beliefs that the posts or the about-text do not show; write "unknown" instead. Fill in this template exactly (keep its headings), replacing the blanks, and in "My posts" paste the 3 posts that sound most like them, in full.\n\n${DATA.skills["li-post"].extras.split("--- FILE: voice-template.md ---")[1] || ""}\n\nAlso add a section "## How my best posts are built" with 4 to 6 concrete patterns you see (hook type, structure, closer). Reply with the finished file inside <voice></voice> and nothing else.`;
-    const out = await callModel(sys, [{ role: "user", content: `ABOUT ME:\n${about || "(not given)"}\n\nMY POSTS (${posts.length}):\n\n${sample}` }]);
+    let comments = []; try { comments = JSON.parse(store.get("comments", "[]")); } catch {}
+    let rx = {}; try { rx = JSON.parse(store.get("reactions", "{}")); } catch {}
+    const extra = (store.get("profile") ? `\n\nMY LINKEDIN PROFILE (from my export):\n${store.get("profile")}` : "") +
+      (comments.length ? `\n\nCOMMENTS I WROTE ON OTHER PEOPLE'S POSTS (${comments.length}):\n- ${comments.slice(0, 30).join("\n- ").slice(0, 8000)}` : "") +
+      (Object.keys(rx).length ? `\n\nMY REACTIONS BY TYPE (counts only, no content): ${JSON.stringify(rx)}` : "");
+    const out = await callModel(sys + (comments.length ? '\nAdd a section "## How I talk in comments" based on the comments given.' : ""), [{ role: "user", content: `ABOUT ME:\n${about || "(not given)"}\n\nMY POSTS (${posts.length}):\n\n${sample}${extra}` }]);
     const v = extract("voice", out); if (!v) throw new Error("The model did not return a voice profile. Try again.");
     store.set("voice", v.trim()); asStatus(`Done. Voice saved from ${posts.length} posts. Review it under Voice, then try "suggest-posts".`);
   } catch (x) { asStatus("Error: " + x.message); }

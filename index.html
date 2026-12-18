@@ -21,8 +21,8 @@
 <p class="hint">The more real posts you give it, the better it sounds like you. Everything stays in this browser; only the text is sent to Gemini to analyse it.</p>
 <label>1. Your past posts (10 or more is ideal). Paste them, separated by a line containing only <code>---</code>
 <textarea id="ap" placeholder="First post...&#10;---&#10;Second post..."></textarea></label>
-<label>or upload LinkedIn's data export (Shares.csv): LinkedIn &gt; Settings &gt; Data privacy &gt; Get a copy of your data &gt; Posts
-<input type="file" id="af" accept=".csv,.txt"></label>
+<label>or upload your LinkedIn data export. In LinkedIn: Settings &gt; Data privacy &gt; Get a copy of your data &gt; pick the larger archive. Upload the whole <b>.zip</b> (or the CSVs). It reads Profile, Positions, Skills, Shares (posts), Comments and Reactions. Messages are ignored.
+<input type="file" id="af" accept=".csv,.txt,.zip" multiple></label>
 <label>2. About you: role, who you write for, what you sell, topics you want to be known for, anything off limits
 <textarea id="aa" style="min-height:90px"></textarea></label>
 <p class="hint" id="as"></p>
